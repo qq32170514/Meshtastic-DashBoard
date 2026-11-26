@@ -699,6 +699,28 @@ const PORT_NAME_TO_ID = {
     'ENCRYPTED': 'ENCRYPTED'
 };
 
+function getPortnumQueryVariants(rawPortnum) {
+    const val = String(rawPortnum || '').trim();
+    if (!val) return [];
+    const baseName = val.endsWith('_APP') ? val.slice(0, -4) : val;
+    const idEntry = PORT_NAME_TO_ID[baseName];
+    const variants = new Set([val]);
+    if (idEntry !== undefined) {
+        variants.add(baseName);
+        if (baseName !== 'ENCRYPTED') variants.add(`${baseName}_APP`);
+        variants.add(String(idEntry));
+    } else {
+        // Also support numeric ID lookup (e.g. '3' -> ['3', 'POSITION', 'POSITION_APP'])
+        for (const [name, id] of Object.entries(PORT_NAME_TO_ID)) {
+            if (String(id) === val) {
+                variants.add(name);
+                if (name !== 'ENCRYPTED') variants.add(`${name}_APP`);
+            }
+        }
+    }
+    return Array.from(variants);
+}
+
 // ==========================================
 // 1.2 資料清理任務 (保留 90 天 / 3 個月)
 // ==========================================
@@ -789,11 +811,10 @@ const buildPacketQuery = (req, baseSql, opts = {}) => {
         params.push(...ids);
     }
     if (req.query.portnum) {
-        const pid = PORT_NAME_TO_ID[req.query.portnum];
-        if (pid) {
-            // 同時查詢名稱與數字 ID，確保相容性
-            conditions.push("(portnum = ? OR portnum = ?)");
-            params.push(req.query.portnum, pid.toString());
+        const variants = getPortnumQueryVariants(req.query.portnum);
+        if (variants.length > 1) {
+            conditions.push(`portnum IN (${variants.map(() => '?').join(',')})`);
+            params.push(...variants);
         } else {
             conditions.push("portnum = ?");
             params.push(req.query.portnum);

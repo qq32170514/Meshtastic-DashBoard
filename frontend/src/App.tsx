@@ -3524,6 +3524,7 @@ function App() {
                     <NodeMap
                       nodes={mapNodes}
                       allNodes={nodes}
+                      filterKey={mapShowFavoritesOnly ? `fav:${mapFavoriteGroup}` : 'all'}
                       onSelectNode={handleShowModal}
                       activeTab={activeTab}
                       onShowDetail={handleShowModal}

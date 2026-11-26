@@ -125,6 +125,7 @@ const getRecencyColor = (lastSeen?: string) => {
 interface NodeMapProps {
   nodes: Node[];
   allNodes?: Node[];      // 新增：所有節點資料，用於查找 Gateway 座標
+  filterKey?: string;     // 新增：篩選模式鍵值（如 all / fav:groupId），切換時強制同步與重繪 Cluster
   gateways?: any[];       // 新增：目前節點關聯的閘道統計
   onSelectNode: (id: string) => void;
   onShowDetail?: (id: string) => void; // 新增：顯示漂浮詳情頁的回呼
@@ -167,6 +168,7 @@ const getHopColor = (hops: number) => {
 const NodeMap = ({
   nodes,
   allNodes = [],
+  filterKey = 'all',
   gateways = [],
   onSelectNode,
   onShowDetail,
@@ -312,9 +314,18 @@ const NodeMap = ({
     }, 8000); // 延長至 8 秒防鎖釋放
   }, []);
 
-  // 當外部 nodes 變更時，若沒有鎖定且 DOM 顯示無互動干擾，則同步到本地狀態
+  // 當外部 nodes 變更時，若切換了篩選條件 (filterKey) 則立即強制同步；否則僅在無互動干擾時同步以避免打斷展開中的 Cluster/Popup
+  const prevFilterKeyRef = useRef(filterKey);
   useEffect(() => {
-    // 雙重保險：直接從 DOM 讀取真實狀態，確保 100% 避開事件觸發延遲或丟失的 Bug
+    const filterChanged = prevFilterKeyRef.current !== filterKey;
+    if (filterChanged) {
+      prevFilterKeyRef.current = filterKey;
+      setIsLocked(false);
+      if (unlockTimeoutRef.current) clearTimeout(unlockTimeoutRef.current);
+      setLocalNodes(nodes);
+      return;
+    }
+
     const container = document.querySelector('.leaflet-container');
     const currentlyHovered = container ? container.matches(':hover') : false;
     const popupOpen = document.querySelector('.leaflet-popup');
@@ -323,7 +334,7 @@ const NodeMap = ({
     if (!isLocked && !currentlyHovered && !popupOpen && !hasSpiderlegs) {
       setLocalNodes(nodes);
     }
-  }, [nodes, isLocked]);
+  }, [nodes, isLocked, filterKey]);
 
   // 當分頁切換時，強行重置解鎖狀態，以確保更新同步
   useEffect(() => {
@@ -922,6 +933,7 @@ const NodeMap = ({
         {/* 繪製主節點（含 Cluster 群組化解決重疊問題） */}
         {showNodes && (
           <MarkerClusterGroup
+            key={filterKey}
             chunkedLoading
             maxClusterRadius={40}
             spiderfyOnMaxZoom
@@ -953,7 +965,7 @@ const NodeMap = ({
 
 
         {/* 繪製頻道利用率圖層 (Utilization Heat Rings) */}
-        {showUtilization && allNodes.filter(n => n.latitude && n.longitude).map(node => {
+        {showUtilization && localNodes.filter(n => n.latitude && n.longitude).map(node => {
           const util = node.channel_utilization || 0;
           if (util === 0) return null;
           const color = util > 40 ? '#ef4444' : util > 20 ? '#f59e0b' : '#22c55e';
